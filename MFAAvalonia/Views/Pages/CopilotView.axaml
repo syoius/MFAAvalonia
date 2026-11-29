@@ -625,7 +625,7 @@
                                   x:Name="CopilotTree"
                                   Classes="Fluent"
                                   ItemsSource="{Binding FileTree}"
-                                  MinHeight="220"
+                                  ClipToBounds="True"
                                   ScrollViewer.VerticalScrollBarVisibility="Auto">
                             <TreeView.Styles>
                                 <Style Selector="TreeViewItem">
