@@ -11,6 +11,11 @@ jobs:
       matrix:
         os: [win, osx, linux]
         arch: [arm64, x64]
+        exclude:
+          - os: osx
+            arch: x64
+          - os: win
+            arch: arm64
 
     steps:
       - uses: MirrorChyan/uploading-action@v1

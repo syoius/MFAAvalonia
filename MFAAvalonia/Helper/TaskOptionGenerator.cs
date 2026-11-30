@@ -100,9 +100,12 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                 var description = string.IsNullOrWhiteSpace(input.Description) ? definition.Description : input.Description;
                 var label = CreateLabelPanel(name, input.Name, description);
                 label.MinWidth = 0;
+                var labelText = (TextBlock)label.Children[0];
+                labelText.FontSize = 12;
+                labelText.FontWeight = FontWeight.Bold;
                 var value = option.Data?.GetValueOrDefault(input.Name) ?? input.Default ?? string.Empty;
                 var textBox = CreateInputTextBox(input, value);
-                textBox.Width = 160;
+                textBox.Width = 300;
                 textBox.Bind(AutomationProperties.NameProperty, new ResourceBindingWithFallback(name, input.Name));
                 textBox.TextChanging += (_, _) =>
                     HandleStringInputChange(textBox, input, option, definition, onChanged: () => saveInput(option));

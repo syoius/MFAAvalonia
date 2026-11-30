@@ -69,13 +69,6 @@ jobs:
 
           - os: macos-latest
             platform: osx
-            arch: x64
-            compress_cmd: "zip -r -9"
-            ext: zip
-            is_macos: true
-
-          - os: macos-latest
-            platform: osx
             arch: arm64
             compress_cmd: "zip -r -9"
             ext: zip
@@ -87,11 +80,6 @@ jobs:
             compress_cmd: "7z a -tzip"
             ext: zip
 
-          - os: windows-latest
-            platform: win
-            arch: arm64
-            compress_cmd: "7z a -tzip"
-            ext: zip
       fail-fast: false
 
     steps:
