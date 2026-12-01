@@ -2073,7 +2073,6 @@ public class MaaProcessor
         if (Interface != null)
         {
             AppendVersionLog(Interface.Version);
-            TasksSource.Clear();
             LoadTasks(Interface.Task ?? new List<MaaInterface.MaaInterfaceTask>(), dragItem);
         }
         return LoadTask();

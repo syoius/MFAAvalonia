@@ -139,6 +139,12 @@ public partial class CopilotView : UserControl
 
     private void QueueRenderDefaultTaskSettings()
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(QueueRenderDefaultTaskSettings, DispatcherPriority.Normal);
+            return;
+        }
+
         if (DataContext is CopilotViewModel vm && !vm.IsCurrentCopilotTask(_renderedCopilotTask))
             vm.CopilotSettingsReady = false;
 
@@ -1013,6 +1019,15 @@ public partial class CopilotView : UserControl
 
     private void OnTaskQueueViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnTaskQueueViewModelPropertyChanged(sender, e), DispatcherPriority.Normal);
+            return;
+        }
+
+        if (!ReferenceEquals(sender, _currentTaskViewModel))
+            return;
+
         if (e.PropertyName == nameof(TaskQueueViewModel.CurrentController))
         {
             UpdateDeviceColumns();
