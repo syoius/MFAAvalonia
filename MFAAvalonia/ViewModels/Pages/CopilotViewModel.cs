@@ -1353,6 +1353,22 @@ public partial class CopilotViewModel : ObservableObject
                 return;
             }
 
+            var cachePath = Path.GetRelativePath(CopilotCacheDir, selectedFile.FullPath);
+            if (Path.IsPathRooted(cachePath) || cachePath == ".." ||
+                cachePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                LoggerHelper.Warning($"拒绝激活缓存目录外的作业: {selectedFile.FullPath}");
+                return;
+            }
+
+            pipeline["MaaYuanCopilotSource"] = new JsonObject
+            {
+                ["enabled"] = false,
+                ["attach"] = new JsonObject
+                {
+                    ["cache_path"] = cachePath.Replace(Path.DirectorySeparatorChar, '/')
+                }
+            };
             var pipelineJson = pipeline.ToJsonString(new JsonSerializerOptions
             {
                 WriteIndented = true,
