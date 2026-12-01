@@ -573,8 +573,21 @@ public partial class CopilotView : UserControl
 
     private void CopilotSaveConfiguration(DragItemViewModel source)
     {
-        if (ReferenceEquals(source, _renderedCopilotTask))
-            (DataContext as CopilotViewModel)?.SaveCopilotTask(source);
+        if (ReferenceEquals(source, _renderedCopilotTask)
+            && DataContext is CopilotViewModel vm
+            && !vm.SaveCopilotTask(source))
+        {
+            QueueRenderDefaultTaskSettings();
+        }
+    }
+
+    private void OnToggleCopilotTask(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is CopilotViewModel vm
+            && !vm.ToggleCopilotTask(_isSettingsRenderQueued ? null : _renderedCopilotTask))
+        {
+            QueueRenderDefaultTaskSettings();
+        }
     }
 
     private void CopilotAddRepeatOption(Panel panel, DragItemViewModel source)

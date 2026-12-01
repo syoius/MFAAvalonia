@@ -528,20 +528,26 @@ public partial class CopilotViewModel : ObservableObject
         return _copilotTask;
     }
 
-    public void SaveCopilotTask(DragItemViewModel source)
+    private bool IsCurrentCopilotTask(DragItemViewModel? source)
     {
-        var vm = source.OwnerViewModel;
-        // Ignore events from controls that belonged to a previous instance/configuration/render.
-        if (vm == null || !ReferenceEquals(source, _copilotTask)
-            || !ReferenceEquals(vm, ActiveTaskViewModel)
-            || !ReferenceEquals(_copilotTaskConfiguration, ConfigurationManager.GetConfigForInstance(vm.Processor.InstanceId)))
-            return;
-
-        vm.Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CopilotTask, source.InterfaceItem?.Clone());
+        var vm = source?.OwnerViewModel;
+        return vm != null
+            && ReferenceEquals(source, _copilotTask)
+            && ReferenceEquals(vm, ActiveTaskViewModel)
+            && ReferenceEquals(_copilotTaskInterface, MaaProcessor.Interface)
+            && ReferenceEquals(_copilotTaskConfiguration, ConfigurationManager.GetConfigForInstance(vm.Processor.InstanceId));
     }
 
-    [RelayCommand]
-    private Task ToggleCopilotTaskAsync()
+    public bool SaveCopilotTask(DragItemViewModel source)
+    {
+        if (!IsCurrentCopilotTask(source))
+            return false;
+
+        source.OwnerViewModel!.Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CopilotTask, source.InterfaceItem?.Clone());
+        return true;
+    }
+
+    public bool ToggleCopilotTask(DragItemViewModel? renderedTask)
     {
         try
         {
@@ -549,23 +555,23 @@ public partial class CopilotViewModel : ObservableObject
             if (vm == null)
             {
                 ToastHelper.Error("未找到当前实例，无法启动");
-                return Task.CompletedTask;
+                return true;
             }
             if (vm.IsRunning)
             {
                 vm.StopTask();
-                return Task.CompletedTask;
+                return true;
             }
-            var source = GetCopilotTask();
-            if (source?.InterfaceItem == null)
+            if (renderedTask?.InterfaceItem is not { } task || !SaveCopilotTask(renderedTask))
             {
-                ToastHelper.Error($"未找到默认任务：{CopilotTaskFactory.DefaultTaskName}");
-                return Task.CompletedTask;
+                ToastHelper.Warn("自动战斗设置正在刷新，请确认设置后重新开始");
+                return false;
             }
 
-            SaveCopilotTask(source);
-            // Snapshot only Copilot state; DragItemViewModel.Clone also persists main-page check state.
-            var taskClone = new DragItemViewModel(source.InterfaceItem.Clone()) { OwnerViewModel = vm };
+            var snapshot = task.Clone();
+            var formationIndex = snapshot.Option?.FirstOrDefault(option => option.Name == "启用自动编队")?.Index;
+            LoggerHelper.Info($"启动自动战斗：实例 {vm.Processor.InstanceId}，自动编队选项索引 {formationIndex?.ToString() ?? "未设置"}");
+            var taskClone = new DragItemViewModel(snapshot) { OwnerViewModel = vm };
             var taskList = new List<DragItemViewModel> { taskClone };
             vm.Processor.Start(taskList);
         }
@@ -575,7 +581,7 @@ public partial class CopilotViewModel : ObservableObject
             ToastHelper.Error("启动默认任务失败");
         }
 
-        return Task.CompletedTask;
+        return true;
     }
 
     [RelayCommand]
