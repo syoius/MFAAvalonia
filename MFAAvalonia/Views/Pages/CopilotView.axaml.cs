@@ -139,7 +139,7 @@ public partial class CopilotView : UserControl
 
     private void QueueRenderDefaultTaskSettings()
     {
-        if (DataContext is CopilotViewModel vm)
+        if (DataContext is CopilotViewModel vm && !vm.IsCurrentCopilotTask(_renderedCopilotTask))
             vm.CopilotSettingsReady = false;
 
         if (_isSettingsRenderQueued)
@@ -449,6 +449,9 @@ public partial class CopilotView : UserControl
 
         try
         {
+            if (DataContext is not CopilotViewModel vm)
+                return;
+
             // 获取面板控件（容错）
             var commonPanel = CopilotCommonOptionSettings ?? this.FindControl<StackPanel>("CopilotCommonOptionSettings");
             var advancedPanel = CopilotAdvancedOptionSettings ?? this.FindControl<StackPanel>("CopilotAdvancedOptionSettings");
@@ -459,12 +462,11 @@ public partial class CopilotView : UserControl
             }
 
             // 清空面板
+            vm.CopilotSettingsReady = false;
             _renderedCopilotTask = null;
             commonPanel.Children.Clear();
             advancedPanel.Children.Clear();
 
-            var vm = DataContext as CopilotViewModel;
-            if (vm == null) return;
             vm.ShowSettings = false;
             var dragItem = vm.GetCopilotTask();
             if (dragItem == null)

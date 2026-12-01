@@ -155,6 +155,7 @@ public partial class CopilotViewModel : ObservableObject
     {
         if (e.PropertyName == nameof(InstanceTabBarViewModel.ActiveTab))
         {
+            CopilotSettingsReady = false;
             OnPropertyChanged(nameof(ShouldShow));
             OnPropertyChanged(nameof(Devices));
             OnPropertyChanged(nameof(CurrentDevice));
@@ -531,9 +532,7 @@ public partial class CopilotViewModel : ObservableObject
         var instanceSettings = vm.Processor.InstanceConfiguration;
         var settings = sameSettings
             ? _copilotTask?.InterfaceItem
-            : instanceSettings.ContainsKey(ConfigurationKeys.CopilotTask)
-                ? instanceSettings.GetValue<MaaInterface.MaaInterfaceTask?>(ConfigurationKeys.CopilotTask, null)
-                : null;
+            : instanceSettings.GetScopedValue<MaaInterface.MaaInterfaceTask?>(ConfigurationKeys.CopilotTask, null);
         var task = CopilotTaskFactory.Create(maaInterface, settings);
         _copilotTaskInterface = maaInterface;
         _copilotTaskConfiguration = configuration;
@@ -541,13 +540,12 @@ public partial class CopilotViewModel : ObservableObject
         return _copilotTask;
     }
 
-    private bool IsCurrentCopilotTask(DragItemViewModel? source)
+    internal bool IsCurrentCopilotTask(DragItemViewModel? source)
     {
         var vm = source?.OwnerViewModel;
         return vm != null
             && ReferenceEquals(source, _copilotTask)
             && ReferenceEquals(vm, ActiveTaskViewModel)
-            && ReferenceEquals(_copilotTaskInterface, MaaProcessor.Interface)
             && ReferenceEquals(_copilotTaskConfiguration, ConfigurationManager.GetConfigForInstance(vm.Processor.InstanceId));
     }
 
