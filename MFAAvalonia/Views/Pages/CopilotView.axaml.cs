@@ -60,6 +60,7 @@ public partial class CopilotView : UserControl
     private TaskQueueViewModel? _currentTaskViewModel;
     private ObservableCollection<DragItemViewModel>? _currentTaskDefinitions;
     private DragItemViewModel? _renderedCopilotTask;
+    private int _detailsRenderVersion;
     private bool _isSettingsRenderQueued;
     private bool _isCopilotRefreshQueued;
     public CopilotView()
@@ -67,8 +68,7 @@ public partial class CopilotView : UserControl
         // 兜底：在编译的 XAML 未刷新时（--no-build），仍确保 DataContext 正确
         try { DataContext = MFAAvalonia.App.Services.GetRequiredService<CopilotViewModel>(); } catch { /* fallback to XAML */ }
         InitializeComponent();
-        if (CopilotIntroduction != null)
-            CopilotIntroduction.Markdown = DefaultCopilotIntro;
+        ResetCopilotIntro();
         Loaded += OnTopToolbarLoaded;
         Unloaded += OnTopToolbarUnloaded;
         ApplyStoredColumnWidths();
@@ -517,10 +517,28 @@ public partial class CopilotView : UserControl
         }
     }
 
+    private void ResetCopilotIntro()
+    {
+        _detailsRenderVersion++;
+        if (CopilotIntroduction != null)
+            CopilotIntroduction.Markdown = DefaultCopilotIntro;
+    }
+
+    private void OnCopilotViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CopilotViewModel.ActiveJob)
+            && sender is CopilotViewModel { ActiveJob: CopilotViewModel.NoActiveJob })
+        {
+            ResetCopilotIntro();
+        }
+    }
+
     private async Task RenderSelectedTaskDetailsAsync()
     {
         var vm = DataContext as CopilotViewModel;
-        if (vm?.SelectedFile == null) return;
+        var selectedFile = vm?.SelectedFile;
+        if (selectedFile == null) return;
+        var renderVersion = ++_detailsRenderVersion;
         try
         {
             var introView = CopilotIntroduction ?? this.FindControl<Markdown.Avalonia.MarkdownScrollViewer>("CopilotIntroduction");
@@ -530,7 +548,7 @@ public partial class CopilotView : UserControl
             string details = string.Empty;
             string stageLine = string.Empty;
             string opersLine = string.Empty;
-            using (var sr = new StreamReader(vm.SelectedFile.FullPath, Encoding.UTF8, true))
+            using (var sr = new StreamReader(selectedFile.FullPath, Encoding.UTF8, true))
             {
                 var text = await sr.ReadToEndAsync();
                 try
@@ -579,7 +597,8 @@ public partial class CopilotView : UserControl
                 if (!string.IsNullOrWhiteSpace(opersLine)) sb.Append(opersLine).Append("  \n\n");
             }
             if (!string.IsNullOrWhiteSpace(details)) sb.Append(details);
-            introView.Markdown = sb.ToString();
+            if (renderVersion == _detailsRenderVersion && ReferenceEquals(selectedFile, vm?.SelectedFile))
+                introView.Markdown = sb.ToString();
         }
         catch (Exception ex)
         {
@@ -979,6 +998,14 @@ public partial class CopilotView : UserControl
 
     private void OnTopToolbarLoaded(object? sender, RoutedEventArgs e)
     {
+        if (DataContext is CopilotViewModel vm)
+        {
+            vm.PropertyChanged -= OnCopilotViewModelPropertyChanged;
+            vm.PropertyChanged += OnCopilotViewModelPropertyChanged;
+            if (vm.ActiveJob == CopilotViewModel.NoActiveJob)
+                ResetCopilotIntro();
+        }
+
         if (TopToolbar != null)
         {
             TopToolbar.SizeChanged += OnTopToolbarSizeChanged;
@@ -995,7 +1022,10 @@ public partial class CopilotView : UserControl
     {
         _renderedCopilotTask = null;
         if (DataContext is CopilotViewModel vm)
+        {
             vm.CopilotSettingsReady = false;
+            vm.PropertyChanged -= OnCopilotViewModelPropertyChanged;
+        }
         if (TopToolbar != null)
             TopToolbar.SizeChanged -= OnTopToolbarSizeChanged;
 

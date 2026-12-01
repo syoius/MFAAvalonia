@@ -133,6 +133,8 @@ public partial class CopilotViewModel : ObservableObject
     [ObservableProperty]
     private string _activeJob = string.Empty;
 
+    internal const string NoActiveJob = "未加载";
+
     [ObservableProperty]
     private bool _canLike;
 
@@ -1751,7 +1753,7 @@ partial class CopilotViewModel
 
             if (string.IsNullOrWhiteSpace(activePath))
             {
-                DispatcherHelper.RunOnMainThread(() => ActiveJob = "未加载");
+                DispatcherHelper.RunOnMainThread(() => ActiveJob = NoActiveJob);
                 return;
             }
 

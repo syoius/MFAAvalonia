@@ -628,6 +628,7 @@
                                   Classes="Fluent"
                                   ItemsSource="{Binding FileTree}"
                                   ClipToBounds="True"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                   ScrollViewer.VerticalScrollBarVisibility="Auto">
                             <TreeView.Styles>
                                 <Style Selector="TreeViewItem">
