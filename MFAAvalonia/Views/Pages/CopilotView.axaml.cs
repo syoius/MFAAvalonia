@@ -158,7 +158,7 @@ public partial class CopilotView : UserControl
             {
                 _isSettingsRenderQueued = false;
             }
-        }, DispatcherPriority.Background);
+        }, DispatcherPriority.Normal);
     }
 
     private void OnInstanceTabBarPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -461,14 +461,16 @@ public partial class CopilotView : UserControl
                 return;
             }
 
-            // 清空面板
+            var dragItem = vm.GetCopilotTask();
+            if (dragItem != null && ReferenceEquals(_renderedCopilotTask, dragItem) && vm.CopilotSettingsReady)
+                return;
+
             vm.CopilotSettingsReady = false;
             _renderedCopilotTask = null;
             commonPanel.Children.Clear();
             advancedPanel.Children.Clear();
 
             vm.ShowSettings = false;
-            var dragItem = vm.GetCopilotTask();
             if (dragItem == null)
             {
                 LoggerHelper.Warning($"Copilot: 未找到默认任务 '{CopilotTaskFactory.DefaultTaskName}' 用于渲染设置");
@@ -493,9 +495,13 @@ public partial class CopilotView : UserControl
                 }
             }
 
-            // 是否显示“通用/高级”切换
-            var hasAny = (dragItem.InterfaceItem?.Advanced?.Count > 0) == true || (dragItem.InterfaceItem?.Option?.Count > 0) == true || dragItem.InterfaceItem?.Repeatable == true;
-            vm.ShowSettings = hasAny;
+            var hasCommon = commonPanel.Children.Count > 0;
+            var hasAdvanced = advancedPanel.Children.Count > 0;
+            if (!hasAdvanced)
+                vm.IsCommon = true;
+            else if (!hasCommon)
+                vm.IsCommon = false;
+            vm.ShowSettings = hasCommon && hasAdvanced;
 
             vm.CopilotSettingsReady = true;
         }
@@ -967,13 +973,11 @@ public partial class CopilotView : UserControl
 
     private void OnTopToolbarLoaded(object? sender, RoutedEventArgs e)
     {
-        if (TopToolbar == null)
+        if (TopToolbar != null)
         {
-            return;
+            TopToolbar.SizeChanged += OnTopToolbarSizeChanged;
+            Dispatcher.UIThread.Post(() => UpdateTopToolbarLayout(true), DispatcherPriority.Render);
         }
-
-        TopToolbar.SizeChanged += OnTopToolbarSizeChanged;
-        Dispatcher.UIThread.Post(() => UpdateTopToolbarLayout(true), DispatcherPriority.Render);
 
         HookActiveTaskViewModel(true);
         QueueRenderDefaultTaskSettings();
@@ -986,12 +990,8 @@ public partial class CopilotView : UserControl
         _renderedCopilotTask = null;
         if (DataContext is CopilotViewModel vm)
             vm.CopilotSettingsReady = false;
-        if (TopToolbar == null)
-        {
-            return;
-        }
-
-        TopToolbar.SizeChanged -= OnTopToolbarSizeChanged;
+        if (TopToolbar != null)
+            TopToolbar.SizeChanged -= OnTopToolbarSizeChanged;
 
         if (_currentTaskViewModel != null)
         {

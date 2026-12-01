@@ -744,8 +744,7 @@
                             </StackPanel>
                         </DockPanel>
                     </suki:GroupBox.Header>
-                    <ScrollViewer HorizontalAlignment="Stretch" VerticalAlignment="Stretch" VerticalScrollBarVisibility="Auto"
-                                  IsVisible="{Binding CopilotSettingsReady}">
+                    <ScrollViewer HorizontalAlignment="Stretch" VerticalAlignment="Stretch" VerticalScrollBarVisibility="Auto">
                         <Grid>
                             <StackPanel IsVisible="{Binding IsCommon}"
                                         x:Name="CopilotCommonOptionSettings" Orientation="Vertical" />

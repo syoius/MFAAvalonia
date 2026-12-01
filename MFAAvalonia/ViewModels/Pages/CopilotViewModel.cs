@@ -53,9 +53,6 @@ public partial class CopilotViewModel : ObservableObject
     private readonly HashSet<MaaProcessor> _resourceLockProcessors = new();
     private TaskQueueViewModel? _resourceLockTaskViewModel;
 
-    private DragItemViewModel? _copilotTask;
-    private MaaInterface? _copilotTaskInterface;
-    private MFAConfiguration? _copilotTaskConfiguration;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanToggleCopilotTask))]
@@ -155,7 +152,6 @@ public partial class CopilotViewModel : ObservableObject
     {
         if (e.PropertyName == nameof(InstanceTabBarViewModel.ActiveTab))
         {
-            CopilotSettingsReady = false;
             OnPropertyChanged(nameof(ShouldShow));
             OnPropertyChanged(nameof(Devices));
             OnPropertyChanged(nameof(CurrentDevice));
@@ -516,38 +512,10 @@ public partial class CopilotViewModel : ObservableObject
         }
     }
 
-    public DragItemViewModel? GetCopilotTask()
-    {
-        var vm = ActiveTaskViewModel;
-        if (vm == null)
-            return null;
+    public DragItemViewModel? GetCopilotTask() => ActiveTaskViewModel?.GetCopilotTask();
 
-        var maaInterface = MaaProcessor.Interface;
-        var configuration = ConfigurationManager.GetConfigForInstance(vm.Processor.InstanceId);
-        var sameSettings = ReferenceEquals(_copilotTask?.OwnerViewModel, vm)
-            && ReferenceEquals(_copilotTaskConfiguration, configuration);
-        if (sameSettings && ReferenceEquals(_copilotTaskInterface, maaInterface))
-            return _copilotTask;
-
-        var instanceSettings = vm.Processor.InstanceConfiguration;
-        var settings = sameSettings
-            ? _copilotTask?.InterfaceItem
-            : instanceSettings.GetScopedValue<MaaInterface.MaaInterfaceTask?>(ConfigurationKeys.CopilotTask, null);
-        var task = CopilotTaskFactory.Create(maaInterface, settings);
-        _copilotTaskInterface = maaInterface;
-        _copilotTaskConfiguration = configuration;
-        _copilotTask = task == null ? null : new DragItemViewModel(task) { OwnerViewModel = vm };
-        return _copilotTask;
-    }
-
-    internal bool IsCurrentCopilotTask(DragItemViewModel? source)
-    {
-        var vm = source?.OwnerViewModel;
-        return vm != null
-            && ReferenceEquals(source, _copilotTask)
-            && ReferenceEquals(vm, ActiveTaskViewModel)
-            && ReferenceEquals(_copilotTaskConfiguration, ConfigurationManager.GetConfigForInstance(vm.Processor.InstanceId));
-    }
+    internal bool IsCurrentCopilotTask(DragItemViewModel? source) =>
+        ActiveTaskViewModel?.OwnsCopilotTask(source) == true;
 
     public bool SaveCopilotTask(DragItemViewModel source)
     {
