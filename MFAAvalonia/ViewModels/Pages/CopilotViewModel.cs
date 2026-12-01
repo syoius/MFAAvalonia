@@ -58,6 +58,12 @@ public partial class CopilotViewModel : ObservableObject
     private MFAConfiguration? _copilotTaskConfiguration;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggleCopilotTask))]
+    private bool _copilotSettingsReady;
+
+    public bool CanToggleCopilotTask => ActiveTaskViewModel is { } vm && (vm.IsRunning || CopilotSettingsReady);
+
+    [ObservableProperty]
     private bool _showSettings;
 
     [ObservableProperty]
@@ -157,6 +163,7 @@ public partial class CopilotViewModel : ObservableObject
             _ = UpdateActiveJobFromDiskAsync();
             HookActiveTaskViewModelForResourceLock();
             RefreshResourceLockState();
+            OnPropertyChanged(nameof(CanToggleCopilotTask));
         }
     }
 
@@ -230,6 +237,9 @@ public partial class CopilotViewModel : ObservableObject
 
     private void OnResourceLockTaskViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(TaskQueueViewModel.IsRunning))
+            OnPropertyChanged(nameof(CanToggleCopilotTask));
+
         if (e.PropertyName == nameof(TaskQueueViewModel.CurrentResource)
             || e.PropertyName == nameof(TaskQueueViewModel.CurrentResources))
         {
@@ -513,15 +523,18 @@ public partial class CopilotViewModel : ObservableObject
 
         var maaInterface = MaaProcessor.Interface;
         var configuration = ConfigurationManager.GetConfigForInstance(vm.Processor.InstanceId);
-        if (_copilotTask != null
-            && ReferenceEquals(_copilotTask.OwnerViewModel, vm)
-            && ReferenceEquals(_copilotTaskInterface, maaInterface)
-            && ReferenceEquals(_copilotTaskConfiguration, configuration))
+        var sameSettings = ReferenceEquals(_copilotTask?.OwnerViewModel, vm)
+            && ReferenceEquals(_copilotTaskConfiguration, configuration);
+        if (sameSettings && ReferenceEquals(_copilotTaskInterface, maaInterface))
             return _copilotTask;
 
-        var saved = vm.Processor.InstanceConfiguration.GetValue<MaaInterface.MaaInterfaceTask?>(
-            ConfigurationKeys.CopilotTask, null);
-        var task = CopilotTaskFactory.Create(maaInterface, saved);
+        var instanceSettings = vm.Processor.InstanceConfiguration;
+        var settings = sameSettings
+            ? _copilotTask?.InterfaceItem
+            : instanceSettings.ContainsKey(ConfigurationKeys.CopilotTask)
+                ? instanceSettings.GetValue<MaaInterface.MaaInterfaceTask?>(ConfigurationKeys.CopilotTask, null)
+                : null;
+        var task = CopilotTaskFactory.Create(maaInterface, settings);
         _copilotTaskInterface = maaInterface;
         _copilotTaskConfiguration = configuration;
         _copilotTask = task == null ? null : new DragItemViewModel(task) { OwnerViewModel = vm };
@@ -564,7 +577,6 @@ public partial class CopilotViewModel : ObservableObject
             }
             if (renderedTask?.InterfaceItem is not { } task || !SaveCopilotTask(renderedTask))
             {
-                ToastHelper.Warn("自动战斗设置正在刷新，请确认设置后重新开始");
                 return false;
             }
 

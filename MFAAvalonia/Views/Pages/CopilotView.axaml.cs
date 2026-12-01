@@ -67,14 +67,15 @@ public partial class CopilotView : UserControl
         // 兜底：在编译的 XAML 未刷新时（--no-build），仍确保 DataContext 正确
         try { DataContext = MFAAvalonia.App.Services.GetRequiredService<CopilotViewModel>(); } catch { /* fallback to XAML */ }
         InitializeComponent();
+        if (CopilotIntroduction != null)
+            CopilotIntroduction.Markdown = DefaultCopilotIntro;
         Loaded += OnTopToolbarLoaded;
         Unloaded += OnTopToolbarUnloaded;
         ApplyStoredColumnWidths();
         this.AttachedToVisualTree += (_, __) =>
         {
             (DataContext as CopilotViewModel)?.Initialize();
-            // 稍后渲染默认任务的设置与说明
-            Dispatcher.UIThread.Post(async () => await RenderDefaultTaskSettingsAsync(), DispatcherPriority.Background);
+            QueueRenderDefaultTaskSettings();
             // 选中即预览并重载
             TryHookSelectionChanged();
             TryHookPointerPressedForTree();
@@ -138,6 +139,9 @@ public partial class CopilotView : UserControl
 
     private void QueueRenderDefaultTaskSettings()
     {
+        if (DataContext is CopilotViewModel vm)
+            vm.CopilotSettingsReady = false;
+
         if (_isSettingsRenderQueued)
         {
             return;
@@ -448,8 +452,7 @@ public partial class CopilotView : UserControl
             // 获取面板控件（容错）
             var commonPanel = CopilotCommonOptionSettings ?? this.FindControl<StackPanel>("CopilotCommonOptionSettings");
             var advancedPanel = CopilotAdvancedOptionSettings ?? this.FindControl<StackPanel>("CopilotAdvancedOptionSettings");
-            var introView = CopilotIntroduction ?? this.FindControl<Markdown.Avalonia.MarkdownScrollViewer>("CopilotIntroduction");
-            if (commonPanel == null || advancedPanel == null || introView == null)
+            if (commonPanel == null || advancedPanel == null)
             {
                 LoggerHelper.Warning("Copilot: 任务设置容器未找到，跳过渲染");
                 return;
@@ -492,8 +495,7 @@ public partial class CopilotView : UserControl
             var hasAny = (dragItem.InterfaceItem?.Advanced?.Count > 0) == true || (dragItem.InterfaceItem?.Option?.Count > 0) == true || dragItem.InterfaceItem?.Repeatable == true;
             vm.ShowSettings = hasAny;
 
-            // 渲染说明：首次进入强制显示默认说明，不展示默认任务的 doc
-            introView.Markdown = DefaultCopilotIntro;
+            vm.CopilotSettingsReady = true;
         }
         catch (Exception ex)
         {
@@ -583,8 +585,8 @@ public partial class CopilotView : UserControl
 
     private void OnToggleCopilotTask(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is CopilotViewModel vm
-            && !vm.ToggleCopilotTask(_isSettingsRenderQueued ? null : _renderedCopilotTask))
+        if (DataContext is CopilotViewModel vm && vm.CanToggleCopilotTask
+            && !vm.ToggleCopilotTask(_renderedCopilotTask))
         {
             QueueRenderDefaultTaskSettings();
         }
@@ -980,6 +982,8 @@ public partial class CopilotView : UserControl
     private void OnTopToolbarUnloaded(object? sender, RoutedEventArgs e)
     {
         _renderedCopilotTask = null;
+        if (DataContext is CopilotViewModel vm)
+            vm.CopilotSettingsReady = false;
         if (TopToolbar == null)
         {
             return;
