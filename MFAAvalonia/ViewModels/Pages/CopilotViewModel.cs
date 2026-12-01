@@ -543,6 +543,11 @@ public partial class CopilotViewModel : ObservableObject
                 vm.StopTask();
                 return true;
             }
+            if (!HasActiveCopilotJob(CopilotActiveDir))
+            {
+                ToastHelper.Warn("尚未激活作业，单击作业激活");
+                return true;
+            }
             if (renderedTask?.InterfaceItem is not { } task || !SaveCopilotTask(renderedTask))
             {
                 return false;
@@ -1415,19 +1420,7 @@ public partial class CopilotViewModel : ObservableObject
                 ToastHelper.Warn("同资源运行中，无法卸载作业");
                 return;
             }
-            var hasActiveJob = Directory.Exists(CopilotActiveDir) &&
-                               Directory.EnumerateFiles(CopilotActiveDir, "*.*", SearchOption.TopDirectoryOnly)
-                                   .Any(file =>
-                                   {
-                                       var ext = Path.GetExtension(file);
-                                       var name = Path.GetFileName(file);
-                                       var isJobFile = ext.Equals(".json", StringComparison.OrdinalIgnoreCase) ||
-                                                       ext.Equals(".jsonc", StringComparison.OrdinalIgnoreCase);
-                                       return isJobFile &&
-                                              !name.Equals("copilot_config.json", StringComparison.OrdinalIgnoreCase);
-                                   });
-
-            if (!hasActiveJob)
+            if (!HasActiveCopilotJob(CopilotActiveDir))
             {
                 ToastHelper.Warn("当前没有激活的作业");
                 return;
@@ -1452,6 +1445,16 @@ public partial class CopilotViewModel : ObservableObject
             ToastHelper.Error("卸载失败");
         }
     }
+
+    private static bool HasActiveCopilotJob(string activeDir) =>
+        Directory.Exists(activeDir) &&
+        Directory.EnumerateFiles(activeDir, "*.*", SearchOption.TopDirectoryOnly).Any(file =>
+        {
+            var extension = Path.GetExtension(file);
+            return (extension.Equals(".json", StringComparison.OrdinalIgnoreCase) ||
+                    extension.Equals(".jsonc", StringComparison.OrdinalIgnoreCase)) &&
+                   !Path.GetFileName(file).Equals("copilot_config.json", StringComparison.OrdinalIgnoreCase);
+        });
 
     private static void ClearCopilotActiveDir()
     {
