@@ -578,7 +578,7 @@
                             </Button>
                         </StackPanel>
                         <TextBlock FontSize="14" Foreground="{DynamicResource SukiDisabledText}"
-                                   Text=" 左键点击自动粘贴+导入单份作业📒" TextWrapping="Wrap"/>
+                                   Text=" 左键自动粘贴导入单份作业📒" TextWrapping="Wrap"/>
                         <TextBlock FontSize="14" Foreground="{DynamicResource SukiDisabledText}"
                                    Text=" 右键点击粘贴导入作业集📚" TextWrapping="Wrap"/>
                     </StackPanel>
