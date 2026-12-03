@@ -141,6 +141,15 @@ public sealed class InstanceConfiguration
             // 这会导致任务配置无法正确更新到新配置中
             Config.SetValue(ScopedKey(key), value);
         }
+    internal T GetScopedValue<T>(string key, T defaultValue)
+    {
+        var scopedKey = ScopedKey(key);
+        if (Config.ContainsKey(scopedKey))
+            return Config.GetValue(scopedKey, defaultValue);
+
+        return TryGetLegacyValue(key, defaultValue, out var value) ? value : defaultValue;
+    }
+
     public T GetValue<T>(string key, T defaultValue)
     {
         var scopedKey = ScopedKey(key);
