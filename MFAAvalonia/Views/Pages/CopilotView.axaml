@@ -827,11 +827,16 @@
                         </Grid>
                     </suki:GroupBox.Header>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="2,2,8,2">
-                        <mdxaml:MarkdownScrollViewer Margin="10,0,10,0" x:Name="CopilotIntroduction">
-                            <mdxaml:MarkdownScrollViewer.Styles>
-                                <StyleInclude Source="avares://MFAAvalonia.Core/Assets/Style/MdXamlDocStyle.axaml" />
-                            </mdxaml:MarkdownScrollViewer.Styles>
-                        </mdxaml:MarkdownScrollViewer>
+                        <Grid>
+                            <TextBlock x:Name="CopilotGuide"
+                                       Margin="10,0,10,0"
+                                       TextWrapping="Wrap" />
+                            <mdxaml:MarkdownScrollViewer Margin="10,0,10,0" x:Name="CopilotIntroduction" IsVisible="False">
+                                <mdxaml:MarkdownScrollViewer.Styles>
+                                    <StyleInclude Source="avares://MFAAvalonia.Core/Assets/Style/MdXamlDocStyle.axaml" />
+                                </mdxaml:MarkdownScrollViewer.Styles>
+                            </mdxaml:MarkdownScrollViewer>
+                        </Grid>
                     </ScrollViewer>
                 </suki:GroupBox>
             </suki:GlassCard>

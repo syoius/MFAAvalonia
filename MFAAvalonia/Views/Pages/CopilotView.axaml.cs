@@ -520,8 +520,10 @@ public partial class CopilotView : UserControl
     private void ResetCopilotIntro()
     {
         _detailsRenderVersion++;
-        if (CopilotIntroduction != null)
-            CopilotIntroduction.Markdown = DefaultCopilotIntro;
+        CopilotGuide.Text = DefaultCopilotIntro;
+        CopilotGuide.IsVisible = true;
+        CopilotIntroduction.IsVisible = false;
+        CopilotIntroduction.Markdown = string.Empty;
     }
 
     private void OnCopilotViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -586,22 +588,28 @@ public partial class CopilotView : UserControl
                 catch { /* ignore parse error */ }
             }
 
-            // 当没有 details 时，仅显示默认说明；否则显示前缀 + 详情
-            bool useDefault = string.IsNullOrWhiteSpace(details);
-            if (useDefault) details = DefaultCopilotIntro;
+            if (renderVersion != _detailsRenderVersion || !ReferenceEquals(selectedFile, vm?.SelectedFile))
+                return;
+
+            if (string.IsNullOrWhiteSpace(details))
+            {
+                ResetCopilotIntro();
+                return;
+            }
 
             var sb = new StringBuilder();
-            if (!useDefault)
-            {
-                if (!string.IsNullOrWhiteSpace(stageLine)) sb.Append(stageLine).Append("  \n\n");
-                if (!string.IsNullOrWhiteSpace(opersLine)) sb.Append(opersLine).Append("  \n\n");
-            }
-            if (!string.IsNullOrWhiteSpace(details)) sb.Append(details);
-            if (renderVersion == _detailsRenderVersion && ReferenceEquals(selectedFile, vm?.SelectedFile))
-                introView.Markdown = sb.ToString();
+            if (!string.IsNullOrWhiteSpace(stageLine)) sb.Append(stageLine).Append("  \n\n");
+            if (!string.IsNullOrWhiteSpace(opersLine)) sb.Append(opersLine).Append("  \n\n");
+            sb.Append(details);
+            introView.Markdown = sb.ToString();
+            introView.IsVisible = true;
+            CopilotGuide.IsVisible = false;
         }
         catch (Exception ex)
         {
+            if (renderVersion == _detailsRenderVersion && ReferenceEquals(selectedFile, vm?.SelectedFile))
+                ResetCopilotIntro();
+
             LoggerHelper.Warning($"渲染作业说明失败：{ex.Message}");
         }
     }
