@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using MFAAvalonia.ViewModels.Pages;
 using Microsoft.Extensions.DependencyInjection;
-using Avalonia.Markup.Xaml;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.Input;
@@ -80,11 +79,6 @@ public partial class CopilotView : UserControl
             TryHookSelectionChanged();
             TryHookPointerPressedForTree();
         };
-    }
-
-    private void InitializeComponent()
-    {
-        AvaloniaXamlLoader.Load(this);
     }
 
     private TaskQueueViewModel? ActiveTaskViewModel =>
