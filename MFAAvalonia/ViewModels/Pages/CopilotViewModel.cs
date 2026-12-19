@@ -53,9 +53,12 @@ public partial class CopilotViewModel : ObservableObject
     private readonly HashSet<MaaProcessor> _resourceLockProcessors = new();
     private TaskQueueViewModel? _resourceLockTaskViewModel;
 
-    private DragItemViewModel? _copilotTask;
-    private MaaInterface? _copilotTaskInterface;
-    private MFAConfiguration? _copilotTaskConfiguration;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggleCopilotTask))]
+    private bool _copilotSettingsReady;
+
+    public bool CanToggleCopilotTask => ActiveTaskViewModel is { } vm && (vm.IsRunning || CopilotSettingsReady);
 
     [ObservableProperty]
     private bool _showSettings;
@@ -130,6 +133,8 @@ public partial class CopilotViewModel : ObservableObject
     [ObservableProperty]
     private string _activeJob = string.Empty;
 
+    internal const string NoActiveJob = "未加载";
+
     [ObservableProperty]
     private bool _canLike;
 
@@ -157,6 +162,7 @@ public partial class CopilotViewModel : ObservableObject
             _ = UpdateActiveJobFromDiskAsync();
             HookActiveTaskViewModelForResourceLock();
             RefreshResourceLockState();
+            OnPropertyChanged(nameof(CanToggleCopilotTask));
         }
     }
 
@@ -230,6 +236,9 @@ public partial class CopilotViewModel : ObservableObject
 
     private void OnResourceLockTaskViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(TaskQueueViewModel.IsRunning))
+            OnPropertyChanged(nameof(CanToggleCopilotTask));
+
         if (e.PropertyName == nameof(TaskQueueViewModel.CurrentResource)
             || e.PropertyName == nameof(TaskQueueViewModel.CurrentResources))
         {
@@ -505,43 +514,21 @@ public partial class CopilotViewModel : ObservableObject
         }
     }
 
-    public DragItemViewModel? GetCopilotTask()
+    public DragItemViewModel? GetCopilotTask() => ActiveTaskViewModel?.GetCopilotTask();
+
+    internal bool IsCurrentCopilotTask(DragItemViewModel? source) =>
+        ActiveTaskViewModel?.OwnsCopilotTask(source) == true;
+
+    public bool SaveCopilotTask(DragItemViewModel source)
     {
-        var vm = ActiveTaskViewModel;
-        if (vm == null)
-            return null;
+        if (!IsCurrentCopilotTask(source))
+            return false;
 
-        var maaInterface = MaaProcessor.Interface;
-        var configuration = ConfigurationManager.GetConfigForInstance(vm.Processor.InstanceId);
-        if (_copilotTask != null
-            && ReferenceEquals(_copilotTask.OwnerViewModel, vm)
-            && ReferenceEquals(_copilotTaskInterface, maaInterface)
-            && ReferenceEquals(_copilotTaskConfiguration, configuration))
-            return _copilotTask;
-
-        var saved = vm.Processor.InstanceConfiguration.GetValue<MaaInterface.MaaInterfaceTask?>(
-            ConfigurationKeys.CopilotTask, null);
-        var task = CopilotTaskFactory.Create(maaInterface, saved);
-        _copilotTaskInterface = maaInterface;
-        _copilotTaskConfiguration = configuration;
-        _copilotTask = task == null ? null : new DragItemViewModel(task) { OwnerViewModel = vm };
-        return _copilotTask;
+        source.OwnerViewModel!.Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CopilotTask, source.InterfaceItem?.Clone());
+        return true;
     }
 
-    public void SaveCopilotTask(DragItemViewModel source)
-    {
-        var vm = source.OwnerViewModel;
-        // Ignore events from controls that belonged to a previous instance/configuration/render.
-        if (vm == null || !ReferenceEquals(source, _copilotTask)
-            || !ReferenceEquals(vm, ActiveTaskViewModel)
-            || !ReferenceEquals(_copilotTaskConfiguration, ConfigurationManager.GetConfigForInstance(vm.Processor.InstanceId)))
-            return;
-
-        vm.Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CopilotTask, source.InterfaceItem?.Clone());
-    }
-
-    [RelayCommand]
-    private Task ToggleCopilotTaskAsync()
+    public bool ToggleCopilotTask(DragItemViewModel? renderedTask)
     {
         try
         {
@@ -549,23 +536,27 @@ public partial class CopilotViewModel : ObservableObject
             if (vm == null)
             {
                 ToastHelper.Error("未找到当前实例，无法启动");
-                return Task.CompletedTask;
+                return true;
             }
             if (vm.IsRunning)
             {
                 vm.StopTask();
-                return Task.CompletedTask;
+                return true;
             }
-            var source = GetCopilotTask();
-            if (source?.InterfaceItem == null)
+            if (!HasActiveCopilotJob(CopilotActiveDir))
             {
-                ToastHelper.Error($"未找到默认任务：{CopilotTaskFactory.DefaultTaskName}");
-                return Task.CompletedTask;
+                ToastHelper.Warn("尚未激活作业，单击作业激活");
+                return true;
+            }
+            if (renderedTask?.InterfaceItem is not { } task || !SaveCopilotTask(renderedTask))
+            {
+                return false;
             }
 
-            SaveCopilotTask(source);
-            // Snapshot only Copilot state; DragItemViewModel.Clone also persists main-page check state.
-            var taskClone = new DragItemViewModel(source.InterfaceItem.Clone()) { OwnerViewModel = vm };
+            var snapshot = task.Clone();
+            var formationIndex = snapshot.Option?.FirstOrDefault(option => option.Name == "启用自动编队")?.Index;
+            LoggerHelper.Info($"启动自动战斗：实例 {vm.Processor.InstanceId}，自动编队选项索引 {formationIndex?.ToString() ?? "未设置"}");
+            var taskClone = new DragItemViewModel(snapshot) { OwnerViewModel = vm };
             var taskList = new List<DragItemViewModel> { taskClone };
             vm.Processor.Start(taskList);
         }
@@ -575,7 +566,7 @@ public partial class CopilotViewModel : ObservableObject
             ToastHelper.Error("启动默认任务失败");
         }
 
-        return Task.CompletedTask;
+        return true;
     }
 
     [RelayCommand]
@@ -1362,6 +1353,22 @@ public partial class CopilotViewModel : ObservableObject
                 return;
             }
 
+            var cachePath = Path.GetRelativePath(CopilotCacheDir, selectedFile.FullPath);
+            if (Path.IsPathRooted(cachePath) || cachePath == ".." ||
+                cachePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                LoggerHelper.Warning($"拒绝激活缓存目录外的作业: {selectedFile.FullPath}");
+                return;
+            }
+
+            pipeline["MaaYuanCopilotSource"] = new JsonObject
+            {
+                ["enabled"] = false,
+                ["attach"] = new JsonObject
+                {
+                    ["cache_path"] = cachePath.Replace(Path.DirectorySeparatorChar, '/')
+                }
+            };
             var pipelineJson = pipeline.ToJsonString(new JsonSerializerOptions
             {
                 WriteIndented = true,
@@ -1429,19 +1436,7 @@ public partial class CopilotViewModel : ObservableObject
                 ToastHelper.Warn("同资源运行中，无法卸载作业");
                 return;
             }
-            var hasActiveJob = Directory.Exists(CopilotActiveDir) &&
-                               Directory.EnumerateFiles(CopilotActiveDir, "*.*", SearchOption.TopDirectoryOnly)
-                                   .Any(file =>
-                                   {
-                                       var ext = Path.GetExtension(file);
-                                       var name = Path.GetFileName(file);
-                                       var isJobFile = ext.Equals(".json", StringComparison.OrdinalIgnoreCase) ||
-                                                       ext.Equals(".jsonc", StringComparison.OrdinalIgnoreCase);
-                                       return isJobFile &&
-                                              !name.Equals("copilot_config.json", StringComparison.OrdinalIgnoreCase);
-                                   });
-
-            if (!hasActiveJob)
+            if (!HasActiveCopilotJob(CopilotActiveDir))
             {
                 ToastHelper.Warn("当前没有激活的作业");
                 return;
@@ -1466,6 +1461,16 @@ public partial class CopilotViewModel : ObservableObject
             ToastHelper.Error("卸载失败");
         }
     }
+
+    private static bool HasActiveCopilotJob(string activeDir) =>
+        Directory.Exists(activeDir) &&
+        Directory.EnumerateFiles(activeDir, "*.*", SearchOption.TopDirectoryOnly).Any(file =>
+        {
+            var extension = Path.GetExtension(file);
+            return (extension.Equals(".json", StringComparison.OrdinalIgnoreCase) ||
+                    extension.Equals(".jsonc", StringComparison.OrdinalIgnoreCase)) &&
+                   !Path.GetFileName(file).Equals("copilot_config.json", StringComparison.OrdinalIgnoreCase);
+        });
 
     private static void ClearCopilotActiveDir()
     {
@@ -1767,7 +1772,7 @@ partial class CopilotViewModel
 
             if (string.IsNullOrWhiteSpace(activePath))
             {
-                DispatcherHelper.RunOnMainThread(() => ActiveJob = "未加载");
+                DispatcherHelper.RunOnMainThread(() => ActiveJob = NoActiveJob);
                 return;
             }
 

@@ -60,6 +60,7 @@ public partial class CopilotView : UserControl
     private TaskQueueViewModel? _currentTaskViewModel;
     private ObservableCollection<DragItemViewModel>? _currentTaskDefinitions;
     private DragItemViewModel? _renderedCopilotTask;
+    private int _detailsRenderVersion;
     private bool _isSettingsRenderQueued;
     private bool _isCopilotRefreshQueued;
     public CopilotView()
@@ -67,14 +68,14 @@ public partial class CopilotView : UserControl
         // 兜底：在编译的 XAML 未刷新时（--no-build），仍确保 DataContext 正确
         try { DataContext = MFAAvalonia.App.Services.GetRequiredService<CopilotViewModel>(); } catch { /* fallback to XAML */ }
         InitializeComponent();
+        ResetCopilotIntro();
         Loaded += OnTopToolbarLoaded;
         Unloaded += OnTopToolbarUnloaded;
         ApplyStoredColumnWidths();
         this.AttachedToVisualTree += (_, __) =>
         {
             (DataContext as CopilotViewModel)?.Initialize();
-            // 稍后渲染默认任务的设置与说明
-            Dispatcher.UIThread.Post(async () => await RenderDefaultTaskSettingsAsync(), DispatcherPriority.Background);
+            QueueRenderDefaultTaskSettings();
             // 选中即预览并重载
             TryHookSelectionChanged();
             TryHookPointerPressedForTree();
@@ -138,6 +139,15 @@ public partial class CopilotView : UserControl
 
     private void QueueRenderDefaultTaskSettings()
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(QueueRenderDefaultTaskSettings, DispatcherPriority.Normal);
+            return;
+        }
+
+        if (DataContext is CopilotViewModel vm && !vm.IsCurrentCopilotTask(_renderedCopilotTask))
+            vm.CopilotSettingsReady = false;
+
         if (_isSettingsRenderQueued)
         {
             return;
@@ -154,7 +164,7 @@ public partial class CopilotView : UserControl
             {
                 _isSettingsRenderQueued = false;
             }
-        }, DispatcherPriority.Background);
+        }, DispatcherPriority.Normal);
     }
 
     private void OnInstanceTabBarPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -445,25 +455,28 @@ public partial class CopilotView : UserControl
 
         try
         {
+            if (DataContext is not CopilotViewModel vm)
+                return;
+
             // 获取面板控件（容错）
             var commonPanel = CopilotCommonOptionSettings ?? this.FindControl<StackPanel>("CopilotCommonOptionSettings");
             var advancedPanel = CopilotAdvancedOptionSettings ?? this.FindControl<StackPanel>("CopilotAdvancedOptionSettings");
-            var introView = CopilotIntroduction ?? this.FindControl<Markdown.Avalonia.MarkdownScrollViewer>("CopilotIntroduction");
-            if (commonPanel == null || advancedPanel == null || introView == null)
+            if (commonPanel == null || advancedPanel == null)
             {
                 LoggerHelper.Warning("Copilot: 任务设置容器未找到，跳过渲染");
                 return;
             }
 
-            // 清空面板
+            var dragItem = vm.GetCopilotTask();
+            if (dragItem != null && ReferenceEquals(_renderedCopilotTask, dragItem) && vm.CopilotSettingsReady)
+                return;
+
+            vm.CopilotSettingsReady = false;
             _renderedCopilotTask = null;
             commonPanel.Children.Clear();
             advancedPanel.Children.Clear();
 
-            var vm = DataContext as CopilotViewModel;
-            if (vm == null) return;
             vm.ShowSettings = false;
-            var dragItem = vm.GetCopilotTask();
             if (dragItem == null)
             {
                 LoggerHelper.Warning($"Copilot: 未找到默认任务 '{CopilotTaskFactory.DefaultTaskName}' 用于渲染设置");
@@ -488,12 +501,15 @@ public partial class CopilotView : UserControl
                 }
             }
 
-            // 是否显示“通用/高级”切换
-            var hasAny = (dragItem.InterfaceItem?.Advanced?.Count > 0) == true || (dragItem.InterfaceItem?.Option?.Count > 0) == true || dragItem.InterfaceItem?.Repeatable == true;
-            vm.ShowSettings = hasAny;
+            var hasCommon = commonPanel.Children.Count > 0;
+            var hasAdvanced = advancedPanel.Children.Count > 0;
+            if (!hasAdvanced)
+                vm.IsCommon = true;
+            else if (!hasCommon)
+                vm.IsCommon = false;
+            vm.ShowSettings = hasCommon && hasAdvanced;
 
-            // 渲染说明：首次进入强制显示默认说明，不展示默认任务的 doc
-            introView.Markdown = DefaultCopilotIntro;
+            vm.CopilotSettingsReady = true;
         }
         catch (Exception ex)
         {
@@ -501,10 +517,30 @@ public partial class CopilotView : UserControl
         }
     }
 
+    private void ResetCopilotIntro()
+    {
+        _detailsRenderVersion++;
+        CopilotGuide.Text = DefaultCopilotIntro;
+        CopilotGuide.IsVisible = true;
+        CopilotIntroduction.IsVisible = false;
+        CopilotIntroduction.Markdown = string.Empty;
+    }
+
+    private void OnCopilotViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CopilotViewModel.ActiveJob)
+            && sender is CopilotViewModel { ActiveJob: CopilotViewModel.NoActiveJob })
+        {
+            ResetCopilotIntro();
+        }
+    }
+
     private async Task RenderSelectedTaskDetailsAsync()
     {
         var vm = DataContext as CopilotViewModel;
-        if (vm?.SelectedFile == null) return;
+        var selectedFile = vm?.SelectedFile;
+        if (selectedFile == null) return;
+        var renderVersion = ++_detailsRenderVersion;
         try
         {
             var introView = CopilotIntroduction ?? this.FindControl<Markdown.Avalonia.MarkdownScrollViewer>("CopilotIntroduction");
@@ -514,7 +550,7 @@ public partial class CopilotView : UserControl
             string details = string.Empty;
             string stageLine = string.Empty;
             string opersLine = string.Empty;
-            using (var sr = new StreamReader(vm.SelectedFile.FullPath, Encoding.UTF8, true))
+            using (var sr = new StreamReader(selectedFile.FullPath, Encoding.UTF8, true))
             {
                 var text = await sr.ReadToEndAsync();
                 try
@@ -552,29 +588,49 @@ public partial class CopilotView : UserControl
                 catch { /* ignore parse error */ }
             }
 
-            // 当没有 details 时，仅显示默认说明；否则显示前缀 + 详情
-            bool useDefault = string.IsNullOrWhiteSpace(details);
-            if (useDefault) details = DefaultCopilotIntro;
+            if (renderVersion != _detailsRenderVersion || !ReferenceEquals(selectedFile, vm?.SelectedFile))
+                return;
+
+            if (string.IsNullOrWhiteSpace(details))
+            {
+                ResetCopilotIntro();
+                return;
+            }
 
             var sb = new StringBuilder();
-            if (!useDefault)
-            {
-                if (!string.IsNullOrWhiteSpace(stageLine)) sb.Append(stageLine).Append("  \n\n");
-                if (!string.IsNullOrWhiteSpace(opersLine)) sb.Append(opersLine).Append("  \n\n");
-            }
-            if (!string.IsNullOrWhiteSpace(details)) sb.Append(details);
+            if (!string.IsNullOrWhiteSpace(stageLine)) sb.Append(stageLine).Append("  \n\n");
+            if (!string.IsNullOrWhiteSpace(opersLine)) sb.Append(opersLine).Append("  \n\n");
+            sb.Append(details);
             introView.Markdown = sb.ToString();
+            introView.IsVisible = true;
+            CopilotGuide.IsVisible = false;
         }
         catch (Exception ex)
         {
+            if (renderVersion == _detailsRenderVersion && ReferenceEquals(selectedFile, vm?.SelectedFile))
+                ResetCopilotIntro();
+
             LoggerHelper.Warning($"渲染作业说明失败：{ex.Message}");
         }
     }
 
     private void CopilotSaveConfiguration(DragItemViewModel source)
     {
-        if (ReferenceEquals(source, _renderedCopilotTask))
-            (DataContext as CopilotViewModel)?.SaveCopilotTask(source);
+        if (ReferenceEquals(source, _renderedCopilotTask)
+            && DataContext is CopilotViewModel vm
+            && !vm.SaveCopilotTask(source))
+        {
+            QueueRenderDefaultTaskSettings();
+        }
+    }
+
+    private void OnToggleCopilotTask(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is CopilotViewModel vm && vm.CanToggleCopilotTask
+            && !vm.ToggleCopilotTask(_renderedCopilotTask))
+        {
+            QueueRenderDefaultTaskSettings();
+        }
     }
 
     private void CopilotAddRepeatOption(Panel panel, DragItemViewModel source)
@@ -950,13 +1006,19 @@ public partial class CopilotView : UserControl
 
     private void OnTopToolbarLoaded(object? sender, RoutedEventArgs e)
     {
-        if (TopToolbar == null)
+        if (DataContext is CopilotViewModel vm)
         {
-            return;
+            vm.PropertyChanged -= OnCopilotViewModelPropertyChanged;
+            vm.PropertyChanged += OnCopilotViewModelPropertyChanged;
+            if (vm.ActiveJob == CopilotViewModel.NoActiveJob)
+                ResetCopilotIntro();
         }
 
-        TopToolbar.SizeChanged += OnTopToolbarSizeChanged;
-        Dispatcher.UIThread.Post(() => UpdateTopToolbarLayout(true), DispatcherPriority.Render);
+        if (TopToolbar != null)
+        {
+            TopToolbar.SizeChanged += OnTopToolbarSizeChanged;
+            Dispatcher.UIThread.Post(() => UpdateTopToolbarLayout(true), DispatcherPriority.Render);
+        }
 
         HookActiveTaskViewModel(true);
         QueueRenderDefaultTaskSettings();
@@ -967,12 +1029,13 @@ public partial class CopilotView : UserControl
     private void OnTopToolbarUnloaded(object? sender, RoutedEventArgs e)
     {
         _renderedCopilotTask = null;
-        if (TopToolbar == null)
+        if (DataContext is CopilotViewModel vm)
         {
-            return;
+            vm.CopilotSettingsReady = false;
+            vm.PropertyChanged -= OnCopilotViewModelPropertyChanged;
         }
-
-        TopToolbar.SizeChanged -= OnTopToolbarSizeChanged;
+        if (TopToolbar != null)
+            TopToolbar.SizeChanged -= OnTopToolbarSizeChanged;
 
         if (_currentTaskViewModel != null)
         {
@@ -994,6 +1057,15 @@ public partial class CopilotView : UserControl
 
     private void OnTaskQueueViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnTaskQueueViewModelPropertyChanged(sender, e), DispatcherPriority.Normal);
+            return;
+        }
+
+        if (!ReferenceEquals(sender, _currentTaskViewModel))
+            return;
+
         if (e.PropertyName == nameof(TaskQueueViewModel.CurrentController))
         {
             UpdateDeviceColumns();

@@ -282,7 +282,8 @@
                                 <Button Classes="Flat Rounded"
                                         x:DataType="vm:CopilotViewModel"
                                         DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                        Command="{Binding ToggleCopilotTaskCommand}"
+                                        Click="OnToggleCopilotTask"
+                                        IsEnabled="{Binding CanToggleCopilotTask}"
                                         Content="{Binding Source={x:Static helper:Instances.InstanceTabBarViewModel}, Path=ActiveTab.TaskQueueViewModel.IsRunning, Converter={StaticResource CopilotStatusConverter}}"
                                         FontWeight="DemiBold"
                                         Height="30"
@@ -523,7 +524,8 @@
                                     <Button Classes="Flat Rounded"
                                             x:DataType="vm:CopilotViewModel"
                                             DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            Command="{Binding ToggleCopilotTaskCommand}"
+                                            Click="OnToggleCopilotTask"
+                                            IsEnabled="{Binding CanToggleCopilotTask}"
                                             Content="{Binding Source={x:Static helper:Instances.InstanceTabBarViewModel}, Path=ActiveTab.TaskQueueViewModel.IsRunning, Converter={StaticResource CopilotStatusConverterCompact}}"
                                             FontWeight="DemiBold"
                                             Height="28"
@@ -576,7 +578,7 @@
                             </Button>
                         </StackPanel>
                         <TextBlock FontSize="14" Foreground="{DynamicResource SukiDisabledText}"
-                                   Text=" 左键点击自动粘贴+导入单份作业📒" TextWrapping="Wrap"/>
+                                   Text=" 左键自动粘贴导入单份作业📒" TextWrapping="Wrap"/>
                         <TextBlock FontSize="14" Foreground="{DynamicResource SukiDisabledText}"
                                    Text=" 右键点击粘贴导入作业集📚" TextWrapping="Wrap"/>
                     </StackPanel>
@@ -626,6 +628,7 @@
                                   Classes="Fluent"
                                   ItemsSource="{Binding FileTree}"
                                   ClipToBounds="True"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                   ScrollViewer.VerticalScrollBarVisibility="Auto">
                             <TreeView.Styles>
                                 <Style Selector="TreeViewItem">
@@ -824,11 +827,16 @@
                         </Grid>
                     </suki:GroupBox.Header>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="2,2,8,2">
-                        <mdxaml:MarkdownScrollViewer Margin="10,0,10,0" x:Name="CopilotIntroduction">
-                            <mdxaml:MarkdownScrollViewer.Styles>
-                                <StyleInclude Source="avares://MFAAvalonia.Core/Assets/Style/MdXamlDocStyle.axaml" />
-                            </mdxaml:MarkdownScrollViewer.Styles>
-                        </mdxaml:MarkdownScrollViewer>
+                        <Grid>
+                            <TextBlock x:Name="CopilotGuide"
+                                       Margin="10,0,10,0"
+                                       TextWrapping="Wrap" />
+                            <mdxaml:MarkdownScrollViewer Margin="10,0,10,0" x:Name="CopilotIntroduction" IsVisible="False">
+                                <mdxaml:MarkdownScrollViewer.Styles>
+                                    <StyleInclude Source="avares://MFAAvalonia.Core/Assets/Style/MdXamlDocStyle.axaml" />
+                                </mdxaml:MarkdownScrollViewer.Styles>
+                            </mdxaml:MarkdownScrollViewer>
+                        </Grid>
                     </ScrollViewer>
                 </suki:GroupBox>
             </suki:GlassCard>

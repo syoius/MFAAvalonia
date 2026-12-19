@@ -44,6 +44,32 @@ public partial class TaskQueueViewModel : ViewModelBase
     public MaaProcessor Processor => _processorField;
     public TimerModel TimerModel { get; private set; }
 
+    private DragItemViewModel? _copilotTask;
+    private MaaInterface? _copilotTaskInterface;
+    private MFAConfiguration? _copilotTaskConfiguration;
+
+    internal DragItemViewModel? GetCopilotTask()
+    {
+        var definition = MaaProcessor.Interface;
+        var configuration = ConfigurationManager.GetConfigForInstance(Processor.InstanceId);
+        var sameConfiguration = ReferenceEquals(_copilotTaskConfiguration, configuration);
+        if (_copilotTask != null && sameConfiguration && ReferenceEquals(_copilotTaskInterface, definition))
+            return _copilotTask;
+
+        var settings = sameConfiguration && _copilotTask != null
+            ? _copilotTask.InterfaceItem
+            : Processor.InstanceConfiguration.GetScopedValue<MaaInterface.MaaInterfaceTask?>(ConfigurationKeys.CopilotTask, null);
+        var task = CopilotTaskFactory.Create(definition, settings);
+        _copilotTaskConfiguration = configuration;
+        _copilotTaskInterface = definition;
+        _copilotTask = task == null ? null : new DragItemViewModel(task) { OwnerViewModel = this };
+        return _copilotTask;
+    }
+
+    internal bool OwnsCopilotTask(DragItemViewModel? task) =>
+        task != null && ReferenceEquals(task, _copilotTask)
+        && ReferenceEquals(_copilotTaskConfiguration, ConfigurationManager.GetConfigForInstance(Processor.InstanceId));
+
     public TaskQueueViewModel() : this(MaaProcessorManager.Instance.Current.InstanceId)
     {
     }
