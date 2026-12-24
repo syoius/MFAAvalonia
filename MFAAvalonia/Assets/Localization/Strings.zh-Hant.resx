@@ -112,7 +112,7 @@
         <value>啟動後操作</value>
     </data>
     <data name="AutoStartUnavailableInMultiInstance" xml:space="preserve">
-        <value>自啟動任務在多開模式下不可用</value>
+        <value>在「啟動設定」中選擇自啟動實例</value>
     </data>
     <data name="BackgroundStyleDescription" xml:space="preserve">
         <value>從內建背景樣式中選擇。</value>

@@ -1,4 +1,3 @@
-using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using MFAAvalonia.Configuration;
 using MFAAvalonia.Extensions;
@@ -14,11 +13,7 @@ public partial class TimerModel : ViewModelBase
 {
     private readonly TaskQueueViewModel _vm;
     private readonly InstanceConfiguration _config;
-    private readonly DispatcherTimer _dispatcherTimer;
-    private readonly DateTime?[] _lastPreSwitchTimes = new DateTime?[8];
-    private readonly DateTime?[] _lastTriggerTimes = new DateTime?[8];
-
-    public TimerProperties[] Timers { get; set; } = new TimerProperties[8];
+    public TimerProperties[] Timers { get; set; } = new TimerProperties[2];
 
     [ObservableProperty] private bool _customConfig;
     [ObservableProperty] private bool _forceScheduledStart;
@@ -41,15 +36,11 @@ public partial class TimerModel : ViewModelBase
         CustomConfig = Convert.ToBoolean(_config.GetValue(ConfigurationKeys.CustomConfig, bool.FalseString));
         ForceScheduledStart = Convert.ToBoolean(_config.GetValue(ConfigurationKeys.ForceScheduledStart, bool.FalseString));
 
-        for (var i = 0; i < 8; i++)
+        for (var i = 0; i < Timers.Length; i++)
         {
             Timers[i] = new TimerProperties(i, _config, this);
         }
 
-        _dispatcherTimer = new();
-        _dispatcherTimer.Interval = TimeSpan.FromMinutes(1);
-        _dispatcherTimer.Tick += CheckTimerElapsed;
-        _dispatcherTimer.Start();
     }
 
     public void ReloadFromConfig()
@@ -57,103 +48,13 @@ public partial class TimerModel : ViewModelBase
         CustomConfig = Convert.ToBoolean(_config.GetValue(ConfigurationKeys.CustomConfig, bool.FalseString));
         ForceScheduledStart = Convert.ToBoolean(_config.GetValue(ConfigurationKeys.ForceScheduledStart, bool.FalseString));
 
-        Array.Fill(_lastPreSwitchTimes, null);
-        Array.Fill(_lastTriggerTimes, null);
-
         foreach (var timer in Timers)
         {
             timer.ReloadFromConfig();
         }
     }
 
-    private void CheckTimerElapsed(object? sender, EventArgs e)
-    {
-        var currentTime = DateTime.Now;
-        foreach (var timer in Timers)
-        {
-            if (!timer.IsOn)
-                continue;
-
-            var nextOccurrence = GetNextOccurrence(currentTime, timer.ScheduleConfig, timer.Time);
-            if (nextOccurrence == null)
-                continue;
-
-            var scheduledTime = nextOccurrence.Value;
-            var preSwitchTime = scheduledTime.AddMinutes(-2);
-
-            if (IsSameMinute(currentTime, preSwitchTime)
-                && !IsSameMinute(_lastPreSwitchTimes[timer.TimerId], preSwitchTime))
-            {
-                _lastPreSwitchTimes[timer.TimerId] = preSwitchTime;
-                TryPreSwitch(timer);
-            }
-
-            if (IsSameMinute(currentTime, scheduledTime)
-                && !IsSameMinute(_lastTriggerTimes[timer.TimerId], scheduledTime))
-            {
-                _lastTriggerTimes[timer.TimerId] = scheduledTime;
-                ExecuteTimerTask(timer.TimerId);
-            }
-        }
-    }
-
-    private void TryPreSwitch(TimerProperties timer)
-    {
-        if (!CustomConfig)
-        {
-            return;
-        }
-
-        var instanceId = _vm.Processor.InstanceId;
-        var targetConfig = timer.TimerConfig ?? ConfigurationManager.GetConfigNameForInstance(instanceId);
-        var currentConfig = ConfigurationManager.GetConfigNameForInstance(instanceId);
-        if (string.Equals(targetConfig, currentConfig, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        if (_vm.IsRunning)
-        {
-            if (!ForceScheduledStart)
-            {
-                return;
-            }
-
-            _vm.StopTask(() => ConfigurationManager.SwitchConfigurationForInstance(instanceId, targetConfig));
-            return;
-        }
-
-        ConfigurationManager.SwitchConfigurationForInstance(instanceId, targetConfig);
-    }
-
-    private void ExecuteTimerTask(int timerId)
-    {
-        var timer = Timers.FirstOrDefault(t => t.TimerId == timerId, null);
-        if (timer != null)
-        {
-            // Use _vm directly, no need to check ActiveTab
-            if (ForceScheduledStart && _vm.IsRunning)
-                _vm.StopTask(_vm.StartTask);
-            else
-                _vm.StartTask();
-        }
-    }
-
-    private static bool IsSameMinute(DateTime now, DateTime target)
-    {
-        return now.Year == target.Year
-               && now.Month == target.Month
-               && now.Day == target.Day
-               && now.Hour == target.Hour
-               && now.Minute == target.Minute;
-    }
-
-    private static bool IsSameMinute(DateTime? value, DateTime target)
-    {
-        return value.HasValue && IsSameMinute(value.Value, target);
-    }
-
-    private static DateTime? GetNextOccurrence(DateTime now, TimerScheduleConfig schedule, TimeSpan time)
+    internal static DateTime? GetNextOccurrence(DateTime now, TimerScheduleConfig schedule, TimeSpan time)
     {
         var currentMinute = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0);
 
@@ -247,7 +148,7 @@ public partial class TimerModel : ViewModelBase
                 _timerConfig = timerConfig;
             }
 
-            ScheduleConfig = new TimerScheduleConfig(_config.GetValue($"Timer.Timer{timeId + 1}.Schedule", string.Empty));
+            _scheduleConfig = new TimerScheduleConfig(_config.GetValue($"Timer.Timer{timeId + 1}.Schedule", string.Empty));
             
             TimerName = $"{LangKeys.Timer.ToLocalization()} {TimerId + 1}";
             LanguageHelper.LanguageChanged += OnLanguageChanged;
@@ -302,6 +203,7 @@ public partial class TimerModel : ViewModelBase
             get => _scheduleConfig;
             set
             {
+                if (value == null) return;
                 SetNewProperty(ref _scheduleConfig, value);
                 _config.SetValue($"Timer.Timer{TimerId + 1}.Schedule", _scheduleConfig?.Serialize() ?? string.Empty);
                 OnPropertyChanged(nameof(ScheduleDisplayText));
@@ -319,10 +221,10 @@ public partial class TimerModel : ViewModelBase
         public void ReloadFromConfig()
         {
             var isOn = _config.GetValue($"Timer.Timer{TimerId + 1}", bool.FalseString) == bool.TrueString;
-            SetProperty(ref _isOn, isOn);
+            SetProperty(ref _isOn, isOn, nameof(IsOn));
 
             var time = TimeSpan.Parse(_config.GetValue($"Timer.Timer{TimerId + 1}Time", $"{TimerId * 3}:0"));
-            SetProperty(ref _time, time);
+            SetProperty(ref _time, time, nameof(Time));
 
             var defaultConfig = ConfigurationManager.GetConfigNameForInstance(_parent._vm.Processor.InstanceId);
             var timerConfig = _config.GetValue($"Timer.Timer{TimerId + 1}.Config", defaultConfig);
@@ -331,10 +233,10 @@ public partial class TimerModel : ViewModelBase
                 timerConfig = defaultConfig;
             }
 
-            SetProperty(ref _timerConfig, timerConfig);
+            SetProperty(ref _timerConfig, timerConfig, nameof(TimerConfig));
 
             var schedule = new TimerScheduleConfig(_config.GetValue($"Timer.Timer{TimerId + 1}.Schedule", string.Empty));
-            SetNewProperty(ref _scheduleConfig, schedule);
+            SetNewProperty(ref _scheduleConfig, schedule, nameof(ScheduleConfig));
             OnPropertyChanged(nameof(ScheduleDisplayText));
         }
     }

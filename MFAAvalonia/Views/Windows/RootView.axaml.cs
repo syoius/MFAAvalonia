@@ -233,39 +233,8 @@ public partial class RootView : SukiWindow
                         await Task.Delay(300);
                         if ((MaaProcessor.Interface?.Controller?.Count ?? 0) == 1 || !ConfigurationManager.CurrentInstance.ContainsKey(ConfigurationKeys.CurrentController))
                             vm.CurrentController = (MaaProcessor.Interface?.Controller?.FirstOrDefault()?.Type).ToMaaControllerTypes(vm.CurrentController);
-                        var beforeTask = ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.BeforeTask, "None");
-                        var isSingleInstance = Instances.InstanceTabBarViewModel.Tabs.Count <= 1;
-                        var startupScriptOnly = beforeTask.Equals("StartupScriptOnly", StringComparison.OrdinalIgnoreCase);
-                        var delayFingerprintMatching = beforeTask.Contains("StartupSoftware", StringComparison.OrdinalIgnoreCase);
-                        if (isSingleInstance
-                            && !Convert.ToBoolean(GlobalConfiguration.GetValue(ConfigurationKeys.NoAutoStart, bool.FalseString))
-                            && (beforeTask.Contains("Startup", StringComparison.OrdinalIgnoreCase) || startupScriptOnly))
-                        {
-                            // 只有当不是 StartupScriptOnly 时才启动游戏
-                            if (!startupScriptOnly)
-                            {
-                                vm.Processor.TaskQueue.Enqueue(new MFATask
-                                {
-                                    Name = "启动前",
-                                    Type = MFATask.MFATaskType.MFA,
-                                    Action = async () => await vm.Processor.WaitSoftware(),
-                                });
-                            }
-                            // StartupScriptOnly 或 StartupSoftwareAndScript 时启动脚本 (onlyStart = false)
-                            // StartupSoftware 时只启动游戏不启动脚本 (onlyStart = true)
-                            var controllerType = vm.CurrentController;
-                            if (controllerType == MaaControllerTypes.PlayCover)
-                            {
-                                vm.TryReadPlayCoverConfig();
-                            }
-                            else if (ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.RememberAdb, true) && !delayFingerprintMatching)
-                            {
-                                vm.TryReadAdbDeviceFromConfig(false, false);
-                            }
-                            var onlyStart = beforeTask.Equals("StartupSoftware", StringComparison.OrdinalIgnoreCase);
-                            vm.Processor.Start(onlyStart, checkUpdate: true);
-                        }
-                        else
+                        ViewModels.Other.DailyPlans.Current.Start();
+                        if (GlobalConfiguration.GetValue(ConfigurationKeys.StartupInstance).Length == 0)
                         {
                             var controllerType = vm.CurrentController;
                             var controllerKey = controllerType switch
