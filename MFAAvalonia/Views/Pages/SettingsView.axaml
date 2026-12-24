@@ -1,4 +1,4 @@
-﻿<UserControl
+<UserControl
     d:DesignHeight="450"
     d:DesignWidth="1400"
     mc:Ignorable="d"
@@ -36,6 +36,9 @@
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:TimerSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ScheduleSettings}}" />
                     <suki:SettingsLayoutItem
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:StartSettingsUserControl}}"
+                        Header="{markup:I18n {x:Static helper:LangKeys.StartupSettings}}" />
+                    <suki:SettingsLayoutItem
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:PerformanceUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.PerformanceSettings}}" />
                     <suki:SettingsLayoutItem
@@ -44,9 +47,6 @@
                     <suki:SettingsLayoutItem
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:ConnectSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ConnectionSettings}}" />
-                    <suki:SettingsLayoutItem
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:StartSettingsUserControl}}"
-                        Header="{markup:I18n {x:Static helper:LangKeys.StartupSettings}}" />
                     <suki:SettingsLayoutItem
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:GuiSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.UiSettings}}" />

@@ -112,7 +112,7 @@
         <value>Post-start operation</value>
     </data>
     <data name="AutoStartUnavailableInMultiInstance" xml:space="preserve">
-        <value>Auto-start tasks are unavailable in multi-instance mode</value>
+        <value>Choose the instance to start in Startup settings</value>
     </data>
     <data name="BackgroundStyleDescription" xml:space="preserve">
         <value>Select from the built-in background styles.</value>

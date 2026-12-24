@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using Avalonia.Media;
 using MaaFramework.Binding;
 using MaaFramework.Binding.Buffers;
@@ -482,6 +482,7 @@ public class MaaProcessor
     public void Dispose()
     {
         _isClosed = true;
+        CompletePlan(MFATask.MFATaskStatus.STOPPED);
         Processors.Remove(this);
         StopCommandThread();
     }
@@ -3090,8 +3091,11 @@ public class MaaProcessor
         EnqueueCommand(() => StartInternal(dragItemViewModels, onlyStart, checkUpdate));
     }
 
-    private Task StartInternal(List<DragItemViewModel>? dragItemViewModels, bool onlyStart, bool checkUpdate)
+    private Task StartInternal(List<DragItemViewModel>? dragItemViewModels, bool onlyStart, bool checkUpdate, TimeSpan? startupDelay = null)
     {
+        if (startupDelay.HasValue && (IsClosed || TaskQueue.Count > 0))
+            return Task.CompletedTask;
+
         // 保存当前的任务列表，以便在重新加载时保留用户调整的顺序和 check 状态
         var currentTasks = new Collection<DragItemViewModel>(ViewModel?.TaskItemViewModels.ToList() ?? new List<DragItemViewModel>());
 
@@ -3111,8 +3115,10 @@ public class MaaProcessor
                 tasks = dragItemViewModels;
             }
 
-            _ = StartTask(tasks, onlyStart, checkUpdate);
+            _ = StartTask(tasks, onlyStart, checkUpdate, startupDelay);
         }
+        else if (startupDelay.HasValue)
+            CompletePlan(MFATask.MFATaskStatus.FAILED);
 
         return Task.CompletedTask;
     }
@@ -3125,7 +3131,10 @@ public class MaaProcessor
     private DateTime? _startTime;
     private List<DragItemViewModel> _tempTasks = [];
 
-    public async Task StartTask(List<DragItemViewModel>? tasks, bool onlyStart = false, bool checkUpdate = false)
+    public Task StartTask(List<DragItemViewModel>? tasks, bool onlyStart = false, bool checkUpdate = false)
+        => StartTask(tasks, onlyStart, checkUpdate, null);
+
+    private async Task StartTask(List<DragItemViewModel>? tasks, bool onlyStart, bool checkUpdate, TimeSpan? startupDelay)
     {
         ResetActionFailedCount();
         Interlocked.Exchange(ref _stopCompletionMessageHandled, 0);
@@ -3143,7 +3152,9 @@ public class MaaProcessor
             _tempTasks = tasks;
             var taskAndParams = tasks.Select(CreateNodeAndParam).ToList();
             _mainTaskTotal = taskAndParams.Count;
-            InitializeConnectionTasksAsync(token);
+            if (startupDelay is { } delay && delay > TimeSpan.Zero)
+                TaskQueue.Enqueue(CreateMFATask("等待所选 MuMu 实例", () => Task.Delay(delay, token)));
+            InitializeConnectionTasksAsync(token, fixedStartupDevice: startupDelay.HasValue);
             AddCoreTasksAsync(taskAndParams, token);
         }
 
@@ -3161,7 +3172,9 @@ public class MaaProcessor
         await TaskManager.RunTaskAsync(async () =>
         {
             await ExecuteTasks(token);
-            Stop(Status, true, onlyStart);
+            // 强制定时重启时，旧任务的取消回调不能停止新的任务。
+            if (!token.IsCancellationRequested)
+                Stop(Status, true, onlyStart);
         }, token: token, name: "启动任务");
 
     }
@@ -3172,14 +3185,15 @@ public class MaaProcessor
         {
             var task = TaskQueue.Dequeue();
             var status = await task.Run(token);
+            if (token.IsCancellationRequested) return;
             if (status != MFATask.MFATaskStatus.SUCCEEDED)
             {
                 Status = status;
                 return;
             }
         }
-        if (Status == MFATask.MFATaskStatus.NOT_STARTED)
-            Status = !token.IsCancellationRequested ? MFATask.MFATaskStatus.SUCCEEDED : MFATask.MFATaskStatus.STOPPED;
+        if (!token.IsCancellationRequested && Status == MFATask.MFATaskStatus.NOT_STARTED)
+            Status = MFATask.MFATaskStatus.SUCCEEDED;
     }
 
     public class NodeAndParam
@@ -3414,7 +3428,7 @@ public class MaaProcessor
             ProcessOptions(ref taskModels, options);
     }
 
-    private void InitializeConnectionTasksAsync(CancellationToken token)
+    private void InitializeConnectionTasksAsync(CancellationToken token, bool fixedStartupDevice)
     {
         TaskQueue.Enqueue(CreateMFATask("启动脚本", async () =>
         {
@@ -3423,7 +3437,7 @@ public class MaaProcessor
 
         TaskQueue.Enqueue(CreateMFATask("连接设备", async () =>
         {
-            await HandleDeviceConnectionAsync(token);
+            await HandleDeviceConnectionAsync(token, fixedStartupDevice: fixedStartupDevice);
         }));
 
         TaskQueue.Enqueue(CreateMFATask("性能基准", async () =>
@@ -3445,7 +3459,7 @@ public class MaaProcessor
         }, token: token, name: "截图测试");
     }
 
-    async private Task HandleDeviceConnectionAsync(CancellationToken token, bool showMessage = true)
+    async private Task HandleDeviceConnectionAsync(CancellationToken token, bool showMessage = true, bool fixedStartupDevice = false)
     {
         if (Interlocked.CompareExchange(ref _isConnecting, 1, 0) != 0)
         {
@@ -3477,14 +3491,14 @@ public class MaaProcessor
             else
                 ToastHelper.Info(LangKeys.Tip.ToLocalization(), LangKeys.ConnectingTo.ToLocalizationFormatted(true, targetKey));
 
-            if (!isPlayCover && ViewModel?.CurrentDevice == null && Instances.ConnectSettingsUserControlModel.AutoDetectOnConnectionFailed && !delayFingerprintMatching)
+            if (!fixedStartupDevice && !isPlayCover && ViewModel?.CurrentDevice == null && Instances.ConnectSettingsUserControlModel.AutoDetectOnConnectionFailed && !delayFingerprintMatching)
                 ViewModel?.TryReadAdbDeviceFromConfig(false, true);
 
             var tuple = await TryConnectAsync(token);
             var connected = tuple.Item1;
             var shouldRetry = tuple.Item3;
 
-            if (!connected && isAdb && !tuple.Item2 && shouldRetry)
+            if (!fixedStartupDevice && !connected && isAdb && !tuple.Item2 && shouldRetry)
             {
                 connected = await HandleAdbConnectionAsync(token, showMessage);
             }
@@ -3502,7 +3516,7 @@ public class MaaProcessor
             if (!connected)
             {
                 if (!tuple.Item2 && shouldRetry)
-                    HandleConnectionFailureAsync(controllerType, token);
+                    HandleConnectionFailureAsync(controllerType, token, fixedStartupDevice);
                 throw new Exception("Connection failed after all retries");
             }
 
@@ -3570,7 +3584,7 @@ public class MaaProcessor
         return (tuple.Item1 is { IsInitialized: true }, tuple.Item2, tuple.Item3);
     }
 
-    private void HandleConnectionFailureAsync(MaaControllerTypes controllerType, CancellationToken token)
+    private void HandleConnectionFailureAsync(MaaControllerTypes controllerType, CancellationToken token, bool scheduled = false)
     {
         // 如果 token 已取消，不需要再调用 Stop，因为已经在其他地方处理了
         if (token.IsCancellationRequested)
@@ -3588,7 +3602,7 @@ public class MaaProcessor
             _ => LangKeys.Window
         };
         ToastHelper.Warn(LangKeys.Warning_CannotConnect.ToLocalizationFormatted(true, targetKey));
-        Stop(MFATask.MFATaskStatus.STOPPED);
+        Stop(scheduled ? MFATask.MFATaskStatus.FAILED : MFATask.MFATaskStatus.STOPPED);
     }
 
 
@@ -3765,7 +3779,14 @@ public class MaaProcessor
                         }
 
                     }
-                    HandleStopResult(status, stopResult, onlyStart, action, isUpdateRelated);
+                    try
+                    {
+                        HandleStopResult(status, stopResult, onlyStart, action, isUpdateRelated);
+                    }
+                    finally
+                    {
+                        CompletePlan(stopResult == MaaJobStatus.Succeeded ? status : MFATask.MFATaskStatus.STOPPED);
+                    }
                     DispatcherHelper.PostOnMainThread(() =>
                     {
                         if (ViewModel != null) ViewModel.ToggleEnable = true;
@@ -3778,6 +3799,7 @@ public class MaaProcessor
                 {
                     if (ViewModel != null) ViewModel.ToggleEnable = true;
                 });
+                CompletePlan(MFATask.MFATaskStatus.STOPPED);
                 HandleStopException(ex);
             }
         }
@@ -4085,7 +4107,7 @@ public class MaaProcessor
                 ExternalNotificationHelper.ExternalNotificationAsync(Instances.ExternalNotificationSettingsUserControlModel.EnabledCustom
                     ? Instances.ExternalNotificationSettingsUserControlModel.CustomSuccessText
                     : LangKeys.TaskAllCompleted.ToLocalization());
-                HandleAfterTaskOperation();
+                if (_planCompletion == null) HandleAfterTaskOperation();
             }
         }
         action?.Invoke();
@@ -4094,7 +4116,11 @@ public class MaaProcessor
 
     public void HandleAfterTaskOperation()
     {
-        var afterTask = InstanceConfiguration.GetValue(ConfigurationKeys.AfterTask, "None");
+        HandleAfterTaskOperation(InstanceConfiguration.GetValue(ConfigurationKeys.AfterTask, "None"));
+    }
+
+    internal void HandleAfterTaskOperation(string afterTask)
+    {
         var hasAfterTask = !string.IsNullOrWhiteSpace(afterTask) && afterTask != "None";
         if (!hasAfterTask)
         {
@@ -4319,6 +4345,80 @@ public class MaaProcessor
     #endregion
 
     #region 启动软件
+
+    private TaskCompletionSource<MFATask.MFATaskStatus>? _planCompletion;
+
+    private void CompletePlan(MFATask.MFATaskStatus result)
+    {
+        Interlocked.Exchange(ref _planCompletion, null)?.TrySetResult(result);
+    }
+
+    internal void TimeoutPlan(TaskCompletionSource<MFATask.MFATaskStatus> completion)
+    {
+        EnqueueCommand(() => _planCompletion == completion
+            ? StopInternal(MFATask.MFATaskStatus.STOPPED, false, false, null)
+            : Task.CompletedTask);
+    }
+
+    internal bool StartConfiguredMuMu(string action, TaskCompletionSource<MFATask.MFATaskStatus> completion)
+    {
+        if (IsClosed || TaskQueue.Count > 0 || ViewModel?.CurrentController != MaaControllerTypes.Adb
+            || ViewModel.CurrentDevice is not AdbDeviceInfo device || string.IsNullOrWhiteSpace(device.AdbSerial))
+            return false;
+        try
+        {
+            var mumu = JObject.Parse(device.Config)["extras"]?["mumu"];
+            if (mumu?["index"]?.Type != JTokenType.Integer || (int)mumu["index"] < 0
+                || (string?)mumu["path"] is not string root || !Path.IsPathFullyQualified(root))
+                return false;
+
+            // “无”保留定时任务本身，不额外启动模拟器。所有联动模式只连接本实例保存的设备。
+            var delay = TimeSpan.Zero;
+            if (action is "StartupSoftware" or "StartupSoftwareAndScript")
+            {
+                var exe = Path.Combine(root, "nx_main", "MuMuNxMain.exe");
+                if (!File.Exists(exe)) return false;
+                if (action == "StartupSoftwareAndScript")
+                {
+                    var seconds = InstanceConfiguration.GetValue(ConfigurationKeys.WaitSoftwareTime, 60.0);
+                    if (!double.IsFinite(seconds) || seconds < 0 || seconds * 1000 > int.MaxValue)
+                        return false;
+                    delay = TimeSpan.FromSeconds(seconds);
+                }
+                int index = (int)mumu["index"];
+                using var process = Process.Start(new ProcessStartInfo(exe, $"-v {index}") { UseShellExecute = true });
+                if (process == null) return false;
+                if (action == "StartupSoftware") return true;
+            }
+            else if (action is not ("StartupScriptOnly" or "None"))
+                return false;
+
+            EnqueueCommand(async () =>
+            {
+                if (IsClosed || TaskQueue.Count > 0 || _planCompletion != null)
+                {
+                    completion.TrySetResult(MFATask.MFATaskStatus.STOPPED);
+                    return;
+                }
+                _planCompletion = completion;
+                try
+                {
+                    await StartInternal(null, false, false, delay);
+                }
+                catch (Exception error)
+                {
+                    LoggerHelper.Error(error);
+                    CompletePlan(MFATask.MFATaskStatus.FAILED);
+                }
+            });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Error(ex);
+            return false;
+        }
+    }
 
     public async Task WaitSoftware()
     {

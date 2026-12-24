@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace MFAAvalonia.Configuration;
@@ -264,6 +264,7 @@ public static class ConfigurationKeys
     public const string LastActiveInstance = "Instances.LastActive";
 
     /// <summary>实例名称模板：Instance.{id}.Name</summary>
+    public const string StartupInstance = "StartupInstanceId";
     public const string InstanceNameTemplate = "Instance.{0}.Name";
 
     /// <summary>实例配置模板：Instance.{id}.Config</summary>

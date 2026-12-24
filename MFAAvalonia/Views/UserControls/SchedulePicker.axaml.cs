@@ -135,6 +135,8 @@ public class SchedulePicker : TemplatedControl
         }
     }
 
+    private bool _updatingDates;
+
     private void UpdateUIFromConfig(TimerScheduleConfig config)
     {
         //更新模式选择
@@ -146,11 +148,14 @@ public class SchedulePicker : TemplatedControl
         RaisePropertyChanged(IsWeeklyModeProperty, !_isWeeklyMode, _isWeeklyMode);
         RaisePropertyChanged(IsMonthlyModeProperty, !_isMonthlyMode, _isMonthlyMode);
 
-        // 更新周选择
-        UpdateWeekCheckBoxes(config.SelectedDaysOfWeek);
-
-        // 更新月选择
-        UpdateMonthCheckBoxes(config.SelectedDaysOfMonth);
+        // 切换实例或重新加载时，避免将勾选框的中间状态回写成用户选择。
+        _updatingDates = true;
+        try
+        {
+            UpdateWeekCheckBoxes(config.SelectedDaysOfWeek);
+            UpdateMonthCheckBoxes(config.SelectedDaysOfMonth);
+        }
+        finally { _updatingDates = false; }
 
         // 更新显示文本
         UpdateDisplayText();
@@ -195,15 +200,9 @@ public class SchedulePicker : TemplatedControl
 
     private void OnScheduleChanged()
     {
-        // 触发属性变更通知，强制更新绑定
-        // 由于设置同一个对象引用时，Avalonia 绑定系统不会检测到变化
-        // 需要先清除值再重新设置，以强制触发双向绑定更新 ViewModel
-        var config = ScheduleConfig;
-        if (config != null)
-        {
-            ClearValue(ScheduleConfigProperty);
-            SetValue(ScheduleConfigProperty, config);
-        }
+        // 发布新值并保留双向绑定，让定时器和启动设置立即收到日期变化。
+        if (ScheduleConfig is { } config)
+            SetCurrentValue(ScheduleConfigProperty, new TimerScheduleConfig(config.Serialize()));
     }
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
@@ -325,7 +324,7 @@ public class SchedulePicker : TemplatedControl
 
     private void OnWeekDayCheckBoxChanged(object? sender, RoutedEventArgs e)
     {
-        if (ScheduleConfig == null) return;
+        if (_updatingDates || ScheduleConfig == null) return;
 
         var selectedDays = new HashSet<DayOfWeek>();
         if (_monCheckBox?.IsChecked == true) selectedDays.Add(DayOfWeek.Monday);
@@ -343,7 +342,7 @@ public class SchedulePicker : TemplatedControl
 
     private void OnMonthDayCheckBoxChanged(object? sender, RoutedEventArgs e)
     {
-        if (ScheduleConfig == null) return;
+        if (_updatingDates || ScheduleConfig == null) return;
 
         var selectedDays = new HashSet<int>();
         foreach (var checkBox in _monthDayCheckBoxes)
